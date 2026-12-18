@@ -76,13 +76,13 @@ function ConvertTo-Payload([string]$Text) {
 
 # Runs bash or python inside the distro as root. `$Payload` is the script text, `$Rest` the shell words
 # that follow `bash -s --` (or `python3 -`).
-function Invoke-InDistro([string]$Payload, [string]$Rest = "", [string]$AsUser = "", [switch]$Python) {
+function Invoke-InDistro([string]$Payload, [string]$Rest = "", [string]$AsUser = "", [switch]$Python, [switch]$Live) {
     $decoded = "printf %s '$(ConvertTo-Payload $Payload)' | base64 -d"
     if ($Python) { $command = "$decoded | python3 - $Rest" } else { $command = "$decoded | bash -s -- $Rest" }
     $wslArgs = @("-d", $Distro)
     if ($AsUser) { $wslArgs += @("-u", $AsUser) } else { $wslArgs += @("-u", "root") }
     $wslArgs += @("--", "bash", "-c", $command)
-    & wsl.exe @wslArgs
+    if ($Live) { & wsl.exe @wslArgs 2>&1 | ForEach-Object { Write-Host "$_" } } else { & wsl.exe @wslArgs }   # -Live: show the output, return only the exit code (an array compared with -ne 0 is always true)
     return $LASTEXITCODE
 }
 
@@ -255,7 +255,7 @@ systemctl enable --now tailscaled
 tailscale version >/dev/null
 echo "tailscale: $(tailscale version | head -1) ready"
 '@
-if ((Invoke-InDistro -Payload $tailscaleSetup) -ne 0) {
+if ((Invoke-InDistro -Payload $tailscaleSetup -Live) -ne 0) {
     Fail "Tailscale" "the install inside $Distro failed (its output is above); nothing was enrolled"
     Say "launcher: fix what it named and run this launcher again with the same profile."
     Remove-LauncherResume
@@ -284,7 +284,7 @@ case " $tags " in
     ;;
 esac
 '@
-if ((Invoke-InDistro -Payload $tailscaleLogin) -ne 0) {
+if ((Invoke-InDistro -Payload $tailscaleLogin -Live) -ne 0) {
     Fail "Tailscale login" "this host is not logged in to the tailnet as tag:gpw-host, so the vault cannot recognise it"
     Say "launcher: fix the login above and run the launcher again with the same profile."
     Remove-LauncherResume
@@ -486,7 +486,7 @@ if __name__ == "__main__":
 '@
 $checkoutLinux = "/mnt/" + ($CheckoutRoot.Substring(0, 1).ToLowerInvariant()) + "/gpw/gpw-tracker"
 Step "identity + checkout" "inside $Distro as $linuxUser`: mint the code at $Onboard, enroll at $Vault, clone into $checkoutLinux"
-if ((Invoke-InDistro -Payload $identity -Rest "--donbot-url $Vault --onboard-url $Onboard --checkout $checkoutLinux" -AsUser $linuxUser -Python) -ne 0) {
+if ((Invoke-InDistro -Payload $identity -Rest "--donbot-url $Vault --onboard-url $Onboard --checkout $checkoutLinux" -AsUser $linuxUser -Python -Live) -ne 0) {
     Fail "identity + checkout" "the host did not get a checkout at $CheckoutRoot (its output is above) - fix what it named and run the launcher again"
     Remove-LauncherResume
     Say "launcher: unfinished checks above."
